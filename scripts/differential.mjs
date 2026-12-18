@@ -4,7 +4,7 @@
 //        [--max-mutation-size BYTES] [--timeout MS] [--limit N] [--report FILE]
 //        [--workers N] [--heap MB] [--local FILE] [--upstream FILE]
 //        [--min-size BYTES] [--max-size BYTES] [--sequential] [--read-only]
-//        [--rss-limit-mb MB] [--match REGEXP] [--save DIR]
+//        [--rss-limit-mb MB] [--match TEXT] [--save DIR]
 //
 // Every CFB, ZIP, or MIME container in the corpus (and, with --mutations, N
 // deterministic corruptions of each small input) is processed by both
@@ -48,7 +48,9 @@ const flag = (name) => (args.includes(`--${name}`) ? Boolean(args.splice(args.in
 const sequential = flag('sequential');
 const readOnly = flag('read-only');
 const poolSize = Number(option('workers', Math.max(1, Math.min(3, Math.floor(availableParallelism() / 2)))));
-const labelFilter = new RegExp(option('match', ''));
+// --match takes a report label literally, so labels with '.', '#' or '/' need no escaping.
+const labelFilter = option('match', '');
+const matchesLabel = (label) => label.includes(labelFilter);
 const saveDirectory = option('save', '');
 if (saveDirectory) mkdirSync(saveDirectory, { recursive: true });
 const upstreamOption = option('upstream', '');
@@ -291,7 +293,7 @@ async function schedule(label, task) {
 
 for (const file of selected) {
   const label = path.relative(path.resolve(corpora[0]), file);
-  if (labelFilter.test(label)) await schedule(label, { id: (id += 1), file });
+  if (matchesLabel(label)) await schedule(label, { id: (id += 1), file });
   if (mutations > 0 && statSync(file).size <= maxMutationSize) {
     const bytes = readFileSync(file);
     const fileSeed = createHash('sha256').update(label).digest().readUInt32LE(0) ^ seed;
@@ -299,7 +301,7 @@ for (const file of selected) {
     for (let index = 0; index < mutations; index += 1) {
       // Every mutation is generated so that --match keeps the same sequence.
       const mutated = mutate(bytes, rng);
-      if (!labelFilter.test(`${label}#mutation${index}`)) continue;
+      if (!matchesLabel(`${label}#mutation${index}`)) continue;
       // --save keeps the corrupted input for reproducing a finding.
       if (saveDirectory) writeFileSync(path.join(saveDirectory, `${label}#mutation${index}`.replace(/[\/#]/g, '_')), mutated);
       await schedule(`${label}#mutation${index}`, { id: (id += 1), bytes: mutated.toString('base64') });
